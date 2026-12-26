@@ -85,7 +85,7 @@ class InstalledAppsRepository(private val context: Context) {
         resolved.mapNotNull { info ->
             val pkg = info.activityInfo?.packageName ?: return@mapNotNull null
             if (pkg == selfPkg || !seenPackages.add(pkg)) return@mapNotNull null
-            val label = info.loadLabel(pm)?.toString()?.takeIf { it.isNotBlank() } ?: pkg
+            val label = info.loadLabel(pm).toString().takeIf { it.isNotBlank() } ?: pkg
             val icon = runCatching { info.loadIcon(pm) }.getOrNull()
             val (url, category) = KnownAppCatalog.resolveSuggestedUrl(pkg, label)
             InstalledAppInfo(
