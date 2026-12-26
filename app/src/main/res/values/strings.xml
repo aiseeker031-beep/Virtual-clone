@@ -1,0 +1,17 @@
+<resources>
+    <string name="app_name">PhantomSpace</string>
+    <string name="vpn_notification_channel_name">Encrypted Tunnel</string>
+    <string name="vpn_notification_channel_desc">Persistent status for the built-in PhantomSpace VPN tunnel</string>
+    <string name="vpn_notification_title">PhantomSpace Tunnel Active</string>
+    <string name="vpn_service_description">Routes container DNS and virtual tunnel traffic through your selected server.</string>
+    <string name="tab_space">Virtual Space</string>
+    <string name="tab_vpn">VPN Tunnel</string>
+    <string name="tab_browser">Stealth Web</string>
+    <string name="tab_vault">Privacy Lab</string>
+    <string name="action_clone_app">Clone App</string>
+    <string name="action_add_server">Add Server</string>
+    <string name="action_burn_session">Burn Session</string>
+    <string name="action_refresh_pings">Ping All</string>
+    <string name="action_fastest_server">Fastest</string>
+    <string name="action_boost_ram">Purge Sessions</string>
+</resources>

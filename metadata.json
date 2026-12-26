@@ -1,0 +1,6 @@
+{
+  "name": "PhantomSpace",
+  "description": "Isolated virtual space for multi-account app containers with per-clone fingerprint spoofing, built-in always-on VPN tunnel with live ping server selection, and an anonymous zero-trace browser.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
