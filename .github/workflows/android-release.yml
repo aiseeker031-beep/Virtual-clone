@@ -19,25 +19,42 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up JDK 17
+      - name: Set up JDK 21
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: "21"
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
 
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
-
-      - name: Ensure Gradle wrapper is executable
+      - name: Install Android SDK 37 & accept licenses
         run: |
-          if [ -f "./gradlew" ]; then
-            chmod +x ./gradlew
+          set +o pipefail
+          SDKMANAGER="${ANDROID_SDK_ROOT:-$ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then
+            SDKMANAGER="$(command -v sdkmanager)"
           fi
 
-      - name: Prepare signing keystore
+          (yes || true) | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+
+          AVAILABLE=$("$SDKMANAGER" --list --include_obsolete 2>/dev/null || true)
+          PLATFORM_PKG=$(printf '%s\n' "$AVAILABLE" | grep -oE 'platforms;android-37(\.[0-9]+)?' | head -n 1 || true)
+          BUILD_TOOLS_PKG=$(printf '%s\n' "$AVAILABLE" | grep -oE 'build-tools;37\.[0-9]+\.[0-9]+' | sort -V | tail -n 1 || true)
+
+          PLATFORM_PKG="${PLATFORM_PKG:-platforms;android-37}"
+          BUILD_TOOLS_PKG="${BUILD_TOOLS_PKG:-build-tools;37.0.0}"
+
+          echo "Installing SDK packages: platform-tools, $PLATFORM_PKG, $BUILD_TOOLS_PKG"
+          (yes || true) | "$SDKMANAGER" --install "platform-tools" "$PLATFORM_PKG" "$BUILD_TOOLS_PKG"
+          (yes || true) | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+
+      - name: Setup Gradle 9.3.1
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 9.3.1
+
+      - name: Prepare signing keystores
         id: signing
         env:
           RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
@@ -45,15 +62,20 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           if [ ! -f "debug.keystore" ]; then
-            keytool -genkeypair -v \
-              -keystore debug.keystore \
-              -storepass android \
-              -alias androiddebugkey \
-              -keypass android \
-              -keyalg RSA \
-              -keysize 2048 \
-              -validity 10000 \
-              -dname "CN=Android Debug,O=Android,C=US"
+            if [ -f "debug.keystore.base64" ]; then
+              base64 --decode debug.keystore.base64 > debug.keystore
+              echo "Restored debug.keystore from debug.keystore.base64"
+            else
+              keytool -genkeypair -v \
+                -keystore debug.keystore \
+                -storepass android \
+                -alias androiddebugkey \
+                -keypass android \
+                -keyalg RSA \
+                -keysize 2048 \
+                -validity 10000 \
+                -dname "CN=Android Debug,O=Android,C=US"
+            fi
           fi
 
           if [ -n "$RELEASE_KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
@@ -65,11 +87,10 @@ jobs:
 
       - name: Build Debug APK
         run: |
-          if [ -f "./gradlew" ]; then
-            ./gradlew :app:assembleDebug --stacktrace
-          else
-            gradle :app:assembleDebug --stacktrace
-          fi
+          gradle :app:assembleDebug \
+            --no-daemon \
+            --stacktrace \
+            -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8"
 
       - name: Build Signed Release APK (when keystore secrets are configured)
         if: steps.signing.outputs.has_release_key == 'true'
@@ -78,18 +99,18 @@ jobs:
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          if [ -f "./gradlew" ]; then
-            ./gradlew :app:assembleRelease --stacktrace
-          else
-            gradle :app:assembleRelease --stacktrace
-          fi
+          gradle :app:assembleRelease \
+            --no-daemon \
+            --stacktrace \
+            -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8"
 
       - name: Prepare release APK files
         id: package
         run: |
           mkdir -p release-apks
-          TAG_NAME="${GITHUB_REF_NAME}"
-          if [[ "$GITHUB_REF" != refs/tags/* ]]; then
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            TAG_NAME="${GITHUB_REF_NAME}"
+          else
             TAG_NAME="v1.0.${GITHUB_RUN_NUMBER}"
           fi
           echo "release_tag=${TAG_NAME}" >> "$GITHUB_OUTPUT"
@@ -99,6 +120,11 @@ jobs:
           fi
           if [ -f "app/build/outputs/apk/debug/app-debug.apk" ]; then
             cp app/build/outputs/apk/debug/app-debug.apk "release-apks/PhantomSpace-${TAG_NAME}-debug.apk"
+          fi
+
+          if [ -z "$(ls -A release-apks)" ]; then
+            echo "ERROR: No APK files were produced!"
+            exit 1
           fi
           ls -lh release-apks/
 
@@ -114,6 +140,7 @@ jobs:
           tag_name: ${{ steps.package.outputs.release_tag }}
           name: PhantomSpace ${{ steps.package.outputs.release_tag }}
           generate_release_notes: true
+          make_latest: true
           files: release-apks/*.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
